@@ -90,8 +90,9 @@ local function on_attach(client, bufnr)
       if has_generic_linter then
         vim.lsp.buf.code_action {
           context = { only = { "source.fixAll" } },
-          filter = function(candidate)
-            return candidate.name ~= "eslint" and candidate.name ~= "stylelint_lsp"
+          filter = function(_, client_id)
+            local candidate = vim.lsp.get_client_by_id(client_id)
+            return candidate and candidate.name ~= "eslint" and candidate.name ~= "stylelint_lsp"
           end,
         }
       end
