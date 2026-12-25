@@ -83,21 +83,28 @@ local function sanitize_code_action(action)
   end
 end
 
-function M.code_action()
-  vim.lsp.buf.code_action {
-    filter = function(action)
-      -- purescript-language-server encodes absent CodeAction fields as JSON
-      -- null. Neovim decodes those as vim.NIL (a userdata), which is truthy;
-      -- the built-in code-action runner then tries to apply `edit = vim.NIL`
-      -- as a WorkspaceEdit and crashes in vim.lsp.util.apply_workspace_edit().
-      sanitize_code_action(action)
+function M.code_action(opts)
+  opts = opts or {}
+  local filter = opts.filter
 
-      -- This PureScript-specific interactive action is implemented by some
-      -- clients/extensions, but Neovim's built-in code action runner cannot
-      -- complete the extra module-selection flow. Use <leader>pi/<leader>pI.
-      return not (action.title or ""):lower():find("select module", 1, true)
-    end,
-  }
+  opts.filter = function(action, client_id)
+    -- purescript-language-server encodes absent CodeAction fields as JSON
+    -- null. Neovim decodes those as vim.NIL (a userdata), which is truthy;
+    -- the built-in code-action runner then tries to apply `edit = vim.NIL`
+    -- as a WorkspaceEdit and crashes in vim.lsp.util.apply_workspace_edit().
+    sanitize_code_action(action)
+
+    -- This PureScript-specific interactive action is implemented by some
+    -- clients/extensions, but Neovim's built-in code action runner cannot
+    -- complete the extra module-selection flow. Use <leader>pi/<leader>pI.
+    if (action.title or ""):lower():find("select module", 1, true) then
+      return false
+    end
+
+    return not filter or filter(action, client_id)
+  end
+
+  vim.lsp.buf.code_action(opts)
 end
 
 ---@param opts? { bufnr?: integer, prompt_qualifier?: boolean, qualifier?: string }
@@ -208,6 +215,12 @@ function M.on_attach(client, bufnr, keymap)
   end
 
   keymap("<leader>ca", M.code_action, "LSP code action")
+  keymap("<leader>qf", function()
+    M.code_action { context = { only = { "quickfix" } } }
+  end, "LSP quickfix action")
+  keymap("<leader>lf", function()
+    M.code_action { context = { only = { "source.fixAll" } } }
+  end, "Fix all lint issues")
 
   keymap("<leader>pi", function()
     M.import_module { bufnr = bufnr }
