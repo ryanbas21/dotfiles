@@ -1,4 +1,3 @@
-local g = vim.g
 local map = vim.keymap.set
 
 map("n", "<C-h>", "<C-w>h", { desc = "switch window left" })
@@ -10,9 +9,9 @@ map("n", "<C-s>", "<cmd>w<CR>", { desc = "general save file" })
 map("n", "<C-c>", "<cmd>%y+<CR>", { desc = "general copy whole file" })
 
 map("n", "<leader>st", "<cmd>TwoslashQueriesInspect<CR>", { silent = true, desc = "Twoslash queries inspect" })
-map("n", "<leader>,", ":nohl<CR>")
-map("i", "jk", "<ESC>")
-map("n", ",,", "<C-6>")
+map("n", "<leader>,", ":nohl<CR>", { desc = "Clear search highlights" })
+map("i", "jk", "<ESC>", { desc = "Exit insert mode" })
+map("n", ",,", "<C-6>", { desc = "Jump to alternate buffer" })
 
 -- ESLint fix current file (works for JSON and other eslint_d supported files)
 map("n", "<leader>ef", function()
