@@ -53,8 +53,63 @@ local function on_attach(client, bufnr)
     end
   end
 
-  if client:supports_method "textDocument/codeAction" then
+  if client:supports_method("textDocument/codeAction", bufnr) then
     keymap("<leader>ca", vim.lsp.buf.code_action, "LSP code action")
+    keymap("<leader>qf", function()
+      vim.lsp.buf.code_action {
+        context = { only = { "quickfix" } },
+      }
+    end, "LSP quickfix action")
+
+    keymap("<leader>lf", function()
+      local has_generic_linter = false
+
+      for _, attached_client in ipairs(vim.lsp.get_clients { bufnr = bufnr }) do
+        local command
+        if attached_client.name == "eslint" then
+          command = "eslint.applyAllFixes"
+        elseif attached_client.name == "stylelint_lsp" then
+          command = "stylelint.applyAutoFixes"
+        elseif attached_client:supports_method("textDocument/codeAction", bufnr) then
+          has_generic_linter = true
+        end
+
+        if command then
+          attached_client:request("workspace/executeCommand", {
+            command = command,
+            arguments = {
+              {
+                uri = vim.uri_from_bufnr(bufnr),
+                version = vim.lsp.util.buf_versions[bufnr],
+              },
+            },
+          }, nil, bufnr)
+        end
+      end
+
+      if has_generic_linter then
+        vim.lsp.buf.code_action {
+          context = { only = { "source.fixAll" } },
+          filter = function(_, client_id)
+            local candidate = vim.lsp.get_client_by_id(client_id)
+            return candidate and candidate.name ~= "eslint" and candidate.name ~= "stylelint_lsp"
+          end,
+        }
+      end
+    end, "Fix all lint issues")
+  elseif client.name == "eslint" or client.name == "stylelint_lsp" then
+    keymap("<leader>lf", function()
+      local command = client.name == "eslint" and "eslint.applyAllFixes" or "stylelint.applyAutoFixes"
+      client:request("workspace/executeCommand", {
+        command = command,
+        arguments = {
+          {
+            uri = vim.uri_from_bufnr(bufnr),
+            version = vim.lsp.util.buf_versions[bufnr],
+          },
+        },
+      }, nil, bufnr)
+    end, "Fix all lint issues")
   end
 
   if client:supports_method "textDocument/references" then
