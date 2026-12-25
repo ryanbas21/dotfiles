@@ -46,10 +46,10 @@ local function on_attach(client, bufnr)
   -- Document color support (Neovim 0.11+)
   if vim.lsp.document_color then
     vim.lsp.document_color.enable(true, { bufnr = bufnr })
-    if client:supports_method "textDocument/documentColor" then
+    if client:supports_method("textDocument/documentColor", bufnr) then
       keymap("grc", function()
         vim.lsp.document_color.color_presentation()
-      end, "vim.lsp.document_color.color_presentation()", { "n", "x" })
+      end, "Document color presentation", { "n", "x" })
     end
   end
 
@@ -112,31 +112,31 @@ local function on_attach(client, bufnr)
     end, "Fix all lint issues")
   end
 
-  if client:supports_method "textDocument/references" then
+  if client:supports_method("textDocument/references", bufnr) then
     keymap("grr", function()
       Snacks.picker.lsp_references()
     end, "LSP references")
   end
 
-  if client:supports_method "textDocument/typeDefinition" then
+  if client:supports_method("textDocument/typeDefinition", bufnr) then
     keymap("gy", function()
       Snacks.picker.lsp_type_definitions()
     end, "Go to type definition")
   end
 
-  if client:supports_method "textDocument/documentSymbol" then
+  if client:supports_method("textDocument/documentSymbol", bufnr) then
     keymap("<leader>fs", function()
       Snacks.picker.lsp_symbols()
     end, "Document symbols")
   end
 
-  if client:supports_method "textDocument/definition" then
+  if client:supports_method("textDocument/definition", bufnr) then
     keymap("gd", function()
       Snacks.picker.lsp_definitions()
     end, "Go to definition")
   end
 
-  if client:supports_method "textDocument/signatureHelp" then
+  if client:supports_method("textDocument/signatureHelp", bufnr) then
     keymap("<C-k>", function()
       -- Close the completion menu first (if open).
       if require("blink.cmp.completion.windows.menu").win:is_open() then
@@ -147,8 +147,9 @@ local function on_attach(client, bufnr)
     end, "Signature help", "i")
   end
 
-  if client:supports_method "textDocument/documentHighlight" then
+  if client:supports_method("textDocument/documentHighlight", bufnr) then
     local under_cursor_highlights_group = vim.api.nvim_create_augroup("user/cursor_highlights", { clear = false })
+    vim.api.nvim_clear_autocmds({ group = under_cursor_highlights_group, buffer = bufnr })
     vim.api.nvim_create_autocmd({ "CursorHold", "InsertLeave" }, {
       group = under_cursor_highlights_group,
       desc = "Highlight references under the cursor",
@@ -165,8 +166,9 @@ local function on_attach(client, bufnr)
 
   require("configs.lsp.purescript").on_attach(client, bufnr, keymap)
 
-  if client:supports_method "textDocument/inlayHint" then
+  if client:supports_method("textDocument/inlayHint", bufnr) then
     local inlay_hints_group = vim.api.nvim_create_augroup("user/toggle_inlay_hints", { clear = false })
+    vim.api.nvim_clear_autocmds({ group = inlay_hints_group, buffer = bufnr })
 
     if vim.g.inlay_hints then
       -- Initial inlay hint display.
@@ -300,14 +302,21 @@ vim.diagnostic.handlers.virtual_text = {
 -- Update mappings when registering dynamic capabilities.
 local register_capability = vim.lsp.handlers["client/registerCapability"]
 vim.lsp.handlers["client/registerCapability"] = function(err, res, ctx)
+  local result = register_capability(err, res, ctx)
   local client = vim.lsp.get_client_by_id(ctx.client_id)
   if not client then
-    return
+    return result
   end
 
-  on_attach(client, vim.api.nvim_get_current_buf())
+  -- Dynamic registrations can arrive after attach. Reconfigure every buffer
+  -- owned by this client; the current buffer is not necessarily one of them.
+  for bufnr in pairs(client.attached_buffers) do
+    if vim.api.nvim_buf_is_valid(bufnr) then
+      on_attach(client, bufnr)
+    end
+  end
 
-  return register_capability(err, res, ctx)
+  return result
 end
 
 vim.api.nvim_create_autocmd("LspAttach", {
@@ -328,17 +337,22 @@ vim.api.nvim_create_autocmd("LspAttach", {
 -- Extend neovim's client capabilities with the completion ones.
 vim.lsp.config("*", { capabilities = require("blink.cmp").get_lsp_capabilities(nil, true) })
 
-local config_lsp_dir = vim.fn.stdpath "config" .. "/lsp"
-local servers = vim
-  .iter(vim.api.nvim_get_runtime_file("lsp/*.lua", true))
-  :filter(function(file)
-    return vim.startswith(file, config_lsp_dir)
-  end)
-  :map(function(file)
-    return vim.fn.fnamemodify(file, ":t:r")
-  end)
-  :totable()
-vim.lsp.enable(servers)
+-- Standalone dotfiles use the local native LSP configs directly. NVF sets
+-- this flag and owns activation through its explicit ryan.nvim.lspServers list.
+if not vim.g.ryan_nvim_lsp_registry then
+  local config_lsp_dir = vim.fn.stdpath "config" .. "/lsp"
+  local servers = vim
+    .iter(vim.api.nvim_get_runtime_file("lsp/*.lua", true))
+    :filter(function(file)
+      local server = vim.fn.fnamemodify(file, ":t:r")
+      return vim.startswith(file, config_lsp_dir) and server ~= "hls"
+    end)
+    :map(function(file)
+      return vim.fn.fnamemodify(file, ":t:r")
+    end)
+    :totable()
+  vim.lsp.enable(servers)
+end
 
 -- HACK: Override buf_request to ignore notifications from LSP servers that don't implement a method.
 local buf_request = vim.lsp.buf_request
